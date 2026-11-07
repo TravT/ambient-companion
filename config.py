@@ -48,7 +48,7 @@ GPU_SERVER_URLS = parse_url_list(
     or "http://100.102.231.37:8085/v1/chat/completions,http://100.77.169.15:8085/v1/chat/completions"
 )
 FALLBACK_LLAMA_SERVER_URL = GPU_SERVER_URLS[0] if GPU_SERVER_URLS else ""
-VLM_MODEL = os.getenv("VLM_MODEL", "qwen2.5vl:3b")
+VLM_MODEL = os.getenv("VLM_MODEL", "qwen3vl:2b")
 # The fallback URL is the RTX 5070 desktop. It is used FIRST when it answers /health (it is awake),
 # and never woken by the companion (the owner decides when it runs).
 PREFER_GPU = os.getenv("AMBIENT_PREFER_GPU", "1") == "1"

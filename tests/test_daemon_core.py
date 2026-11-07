@@ -28,7 +28,7 @@ class TestConfig(unittest.TestCase):
     def test_defaults_match_original_host_behaviour(self):
         self.assertEqual(config.DEVICE_TARGET, "100.115.165.41:5555")
         self.assertEqual(config.LLAMA_SERVER_URL, "http://127.0.0.1:8085/v1/chat/completions")
-        self.assertEqual(config.VLM_MODEL, "qwen2.5vl:3b")
+        self.assertEqual(config.VLM_MODEL, "qwen3vl:2b")
 
     def test_env_overrides_data_dir(self):
         with mock.patch.dict(os.environ, {"AMBIENT_DATA_DIR": "/data"}):
