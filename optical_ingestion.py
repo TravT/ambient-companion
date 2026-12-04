@@ -23,21 +23,16 @@ from typing import Optional, Tuple, List, Dict, Any
 from PIL import Image, ImageOps
 
 import config
+import phone_edge
 
-CONTAINER_IP = config.ADB_GATEWAY_HOST
-DEVICE_TARGET = config.DEVICE_TARGET
 DROIDCAM_DEFAULT_URL = config.DROIDCAM_URL
 DEFAULT_CACHE_DIR = config.VALIDATION_DIR
 
 
 def wake_and_unlock_edge() -> bool:
-    """Wakes the S20 FE screen and dismisses keyguard via ADB."""
-    cmd = [
-        "adb", "-H", CONTAINER_IP, "-s", DEVICE_TARGET,
-        "shell", "input keyevent KEYCODE_WAKEUP && wm dismiss-keyguard"
-    ]
+    """Wake and dismiss the keyguard through phone-manager typed operations."""
     try:
-        subprocess.run(cmd, capture_output=True, timeout=5, check=False)
+        phone_edge.wake_and_unlock(timeout=5)
         return True
     except Exception:
         return False
@@ -48,24 +43,14 @@ def capture_termux_camera(dest_path: Path, camera_id: int = 0) -> Path:
     wake_and_unlock_edge()
     remote_tmp = "/sdcard/live_snap.jpg"
     
-    # Trigger camera photo via Termux API
-    snap_cmd = [
-        "adb", "-H", CONTAINER_IP, "-s", DEVICE_TARGET,
-        "shell", f"su -c '/data/data/com.termux/files/usr/bin/termux-camera-photo -c {camera_id} {remote_tmp}'"
-    ]
-    res = subprocess.run(snap_cmd, capture_output=True, text=True, timeout=15)
-    if res.returncode != 0:
-        raise RuntimeError(f"Termux camera capture failed: {res.stderr.strip() or res.stdout.strip()}")
+    if camera_id not in (0, 1):
+        raise ValueError("camera_id must be 0 or 1")
+    command = f"/data/data/com.termux/files/usr/bin/termux-camera-photo -c {camera_id} {remote_tmp}"
+    phone_edge.termux_shell(command, timeout=15, as_root=True)
 
-    # Pull capture to homelab host
+    # Pull capture to homelab host through the typed temporary-file operation.
     dest_path.parent.mkdir(parents=True, exist_ok=True)
-    pull_cmd = [
-        "adb", "-H", CONTAINER_IP, "-s", DEVICE_TARGET,
-        "pull", remote_tmp, str(dest_path)
-    ]
-    pull_res = subprocess.run(pull_cmd, capture_output=True, text=True, timeout=15)
-    if pull_res.returncode != 0:
-        raise RuntimeError(f"Failed to pull photo from S20 FE: {pull_res.stderr.strip()}")
+    dest_path.write_bytes(phone_edge.pull_tmp(remote_tmp, timeout=15))
 
     if not dest_path.exists() or dest_path.stat().st_size == 0:
         raise FileNotFoundError(f"Captured photo is empty or missing: {dest_path}")
@@ -102,12 +87,9 @@ def capture_droidcam_http(dest_path: Path, url: str = DROIDCAM_DEFAULT_URL, time
                     f.write(resp.content)
                 return dest_path
     except requests.RequestException as e:
-        # If DroidCam is not running, attempt launching via ADB intent
+        # If DroidCam is not running, attempt launching its allowlisted app.
         try:
-            subprocess.run([
-                "adb", "-H", CONTAINER_IP, "-s", DEVICE_TARGET,
-                "shell", "monkey -p com.dev47apps.droidcamx -c android.intent.category.LAUNCHER 1"
-            ], capture_output=True, timeout=5, check=False)
+            phone_edge.launch("droidcam", timeout=5)
             time.sleep(1.5)
             # Retry request once
             resp = requests.get(url, timeout=timeout)

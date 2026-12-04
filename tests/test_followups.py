@@ -168,7 +168,7 @@ class TestChunkedSpeech(unittest.TestCase):
                 mock.patch.object(daemon, "ensure_edge_tts_server", return_value=True), \
                 mock.patch.object(daemon, "ensure_edge_audio", return_value=True), \
                 mock.patch.object(daemon, "run_edge_command", fake_edge), \
-                mock.patch.object(daemon.subprocess, "run", return_value=mock.Mock(returncode=0)):
+                mock.patch.object(daemon, "set_edge_volume"):
             res = daemon.speak(text, "en")
         self.assertEqual(res["status"], "success")
         self.assertTrue(res["played"])

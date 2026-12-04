@@ -37,7 +37,7 @@ class TestSpeakOnDell(unittest.TestCase):
             mock.patch.object(daemon, "_play_wav_on_edge",
                               side_effect=lambda remote: self.played.append(remote) or (True, "")),
             mock.patch.object(daemon, "_remove_on_edge", side_effect=lambda remote: self.removed.append(remote)),
-            mock.patch.object(daemon.subprocess, "run"),                      # volume command
+            mock.patch.object(daemon, "set_edge_volume"),
         ]
         for p in patches:
             p.start()

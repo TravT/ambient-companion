@@ -17,7 +17,9 @@ BENCHMARK_DIR = Path(os.getenv("AMBIENT_BENCHMARK_DIR", str(DATA_DIR / "media/me
 VALIDATION_DIR = Path(os.getenv("AMBIENT_VALIDATION_DIR", str(DATA_DIR / "media/merged/vision/validation")))
 DROPZONE_DIR = Path(os.getenv("AMBIENT_DROPZONE_DIR", str(DATA_DIR / "dropzone/files")))
 
-# --- Edge device (S20 FE) reached through the ws-scrcpy ADB server ---
+# --- Edge device (S20 FE) reached through phone-manager's typed Unix-socket API ---
+PHONE_MANAGER_SOCKET = os.getenv("PHONE_MANAGER_SOCKET", "/run/phone-manager/phone.sock")
+# Legacy microphone streaming still uses these until it has a streaming phone-manager operation.
 ADB_GATEWAY_HOST = os.getenv("ADB_GATEWAY_HOST", "127.0.0.1")
 DEVICE_TARGET = os.getenv("S20_DEVICE_TARGET", "100.115.165.41:5555")
 EDGE_TERMUX_UID = os.getenv("EDGE_TERMUX_UID", "u0_a356")

@@ -57,10 +57,10 @@ if str(PACKAGE_ROOT) not in sys.path:
 
 import config
 import optical_ingestion
+import phone_edge
 
 # --- Cluster Endpoints & Hardware Addresses (see config.py; env-overridable) ---
-CONTAINER_IP = config.ADB_GATEWAY_HOST
-DEVICE_TARGET = config.DEVICE_TARGET
+PHONE_MANAGER_SOCKET = config.PHONE_MANAGER_SOCKET
 LLAMA_SERVER_URL = config.LLAMA_SERVER_URL
 FALLBACK_LLAMA_SERVER_URL = config.FALLBACK_LLAMA_SERVER_URL
 GPU_SERVER_URLS = config.GPU_SERVER_URLS
@@ -84,25 +84,10 @@ def safe_remote_name(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]", "_", name)
 
 
-def adb_args(*args: str) -> List[str]:
-    """adb argv for the edge device (uses the module-level gateway/target)."""
-    return ["adb", "-H", CONTAINER_IP, "-s", DEVICE_TARGET, *args]
-
-
 def get_edge_temperature() -> Optional[float]:
-    """Reads S20 FE battery temperature in Celsius via ADB.
-
-    Returns None when the device cannot be read, so callers fail closed
-    instead of treating "unreachable" as a cool 0.0 degrees.
-    """
-    inner = (
-        "cat /sys/class/power_supply/battery/temp 2>/dev/null || "
-        "cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null"
-    )
-    cmd = adb_args("shell", f"su -c {shlex.quote(inner)}")
+    """Read S20 FE temperature through phone-manager; fail closed when unavailable."""
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
-        raw = res.stdout.strip()
+        raw = phone_edge.shell_read("thermal", timeout=5).strip()
         if raw and raw.lstrip("-").isdigit():
             val = float(raw)
             if val > 1000:
@@ -121,24 +106,10 @@ def run_edge_command(cmd: str, timeout: int = 45, as_root: bool = False) -> tupl
     `cmd` is quoted as a single argument for `su -c`, so quotes and shell
     metacharacters inside it reach the device shell unchanged.
     """
-    if as_root:
-        full_cmd = adb_args("shell", f"su -c {shlex.quote(cmd)}")
-    else:
-        inner = (
-            f"export HOME={EDGE_TERMUX_HOME}; export PREFIX=/data/data/com.termux/files/usr; "
-            f"export TMPDIR=$PREFIX/tmp; export PATH=$PREFIX/bin:$PATH; cd {EDGE_TERMUX_HOME}; {cmd}"
-        )
-        full_cmd = adb_args(
-            "shell",
-            f"su {config.EDGE_TERMUX_UID} -g 3003 -G 9997 -G 1015 -G 1077 -c {shlex.quote(inner)}",
-        )
     t0 = time.time()
     try:
-        proc = subprocess.run(full_cmd, capture_output=True, text=True, timeout=timeout)
-        dur = time.time() - t0
-        return proc.stdout.strip(), dur
-    except subprocess.TimeoutExpired:
-        return "TIMEOUT", timeout
+        output = phone_edge.termux_shell(cmd, timeout=timeout, as_root=as_root)
+        return output.strip(), time.time() - t0
     except Exception as e:
         return f"ERROR: {e}", time.time() - t0
 
@@ -146,10 +117,7 @@ def run_edge_command(cmd: str, timeout: int = 45, as_root: bool = False) -> tupl
 def push_frame_to_edge(local_path: Path, remote_name: str) -> None:
     """Copy a frame to the S20 FE and make it readable by the Termux user."""
     remote_name = safe_remote_name(remote_name)
-    subprocess.run(
-        adb_args("push", str(local_path), f"/sdcard/Download/{remote_name}"),
-        capture_output=True, check=False,
-    )
+    phone_edge.push_tmp(local_path.read_bytes(), remote_name, directory="/sdcard/Download")
     dest = f"{EDGE_TERMUX_HOME}/{remote_name}"
     run_edge_command(
         f"cp /sdcard/Download/{remote_name} {dest} && "
@@ -485,12 +453,15 @@ def synthesize_speech(text: str, language: str, out_wav_path: Path) -> dict:
         return {"status": "error", "error": str(e), "duration_sec": round(time.time() - t0, 2)}
 
 
+def set_edge_volume() -> None:
+    phone_edge.volume(stream=3, level=5)
+
+
 def play_audio_on_edge(wav_path: Path) -> bool:
     """Pushes audio payload to S20 FE and plays it aloud via PulseAudio AAudio sink."""
     remote_wav = f"/sdcard/Download/{safe_remote_name(wav_path.name)}"
-    subprocess.run(adb_args("push", str(wav_path), remote_wav), capture_output=True, check=False)
-    subprocess.run(adb_args("shell", "cmd media_session volume --stream 3 --set 5"),
-                   capture_output=True, check=False)
+    phone_edge.push_tmp(wav_path.read_bytes(), safe_remote_name(wav_path.name), directory="/sdcard/Download")
+    set_edge_volume()
     if not ensure_edge_audio():
         return False
     ok, _ = play_with_recovery(remote_wav)
@@ -635,8 +606,7 @@ def speak_on_edge(text: str, language: str) -> dict:
         run_edge_command(f"rm -f {shlex.quote(remote_wav)}", timeout=10)
         return {"status": "error", "played": False, "language": language, "duration_sec": round(synth_dur, 2),
                 "where": where, "error": "phone audio (PulseAudio) is down and could not be restarted"}
-    subprocess.run(adb_args("shell", "cmd media_session volume --stream 3 --set 5"),
-                   capture_output=True, check=False)
+    set_edge_volume()
     played, detail = play_with_recovery(remote_wav)
     run_edge_command(f"rm -f {shlex.quote(remote_wav)}", timeout=10)
     result = {"status": "success" if played else "error", "played": played, "language": language,
@@ -701,8 +671,7 @@ def _speak_chunked(text: str, language: str, produce, cleanup, where: str) -> di
                 cleanup(wav)
                 break
             first_audio = time.time() - t0
-            subprocess.run(adb_args("shell", "cmd media_session volume --stream 3 --set 5"),
-                           capture_output=True, check=False)
+            set_edge_volume()
         ok, detail = play_with_recovery(wav)
         played_any = played_any or ok
         if not ok and not audio_error:
@@ -799,20 +768,20 @@ def transcribe_on_dell(wav: bytes, language: str = "auto") -> dict:
 
 
 def _push_wav_to_edge(wav: bytes, name: str) -> Optional[str]:
-    """adb push into /data/local/tmp (readable by Termux's paplay; deleted after playing)."""
-    local = BENCHMARK_DIR / name
-    local.parent.mkdir(parents=True, exist_ok=True)
-    local.write_bytes(wav)
-    remote = f"/data/local/tmp/{safe_remote_name(name)}"
+    """Push into /data/local/tmp through phone-manager; deleted after playing."""
+    safe_name = safe_remote_name(name)
     try:
-        r = subprocess.run(adb_args("push", str(local), remote), capture_output=True, timeout=30, check=False)
-    finally:
-        local.unlink(missing_ok=True)
-    return remote if r.returncode == 0 else None
+        phone_edge.push_tmp(wav, safe_name, timeout=30)
+    except Exception:
+        return None
+    return f"/data/local/tmp/{safe_name}"
 
 
 def _remove_on_edge(remote: str) -> None:
-    subprocess.run(adb_args("shell", f"rm -f {shlex.quote(remote)}"), capture_output=True, timeout=10, check=False)
+    try:
+        phone_edge.remove_tmp(remote, timeout=10)
+    except Exception:
+        pass
 
 
 def speak_via_dell(text: str, language: str) -> dict:
@@ -955,7 +924,7 @@ def execute_ambient_cycle(
     phase["thermal"] = round(time.time() - t_phase, 2)
     if temp_c is None:
         print("🚨 EDGE UNREACHABLE: cannot read S20 FE temperature over ADB. Aborting (fail closed).")
-        return {"status": "aborted_edge_unreachable", "adb_target": f"{CONTAINER_IP} -> {DEVICE_TARGET}"}
+        return {"status": "aborted_edge_unreachable", "phone_manager": PHONE_MANAGER_SOCKET}
     print(f"• Edge Temp  : {temp_c:.1f}°C (Threshold: {MAX_SAFE_TEMP_C}°C)")
     if temp_c >= MAX_SAFE_TEMP_C:
         print(f"🚨 THERMAL CIRCUIT BREAKER: Edge temperature {temp_c:.1f}°C exceeds threshold! Aborting.")
