@@ -1,11 +1,24 @@
 """Typed S20 FE operations through phone-manager (no ADB client in this service)."""
 
 import config
-from phone_kit import client as phone_client
+
+try:
+    from phone_kit import client as phone_client
+except ModuleNotFoundError:
+    phone_client = None
+
+
+def _phone_client_cls():
+    if phone_client is not None:
+        return phone_client.PhoneClient
+    from phone_kit.client import PhoneClient
+
+    return PhoneClient
 
 
 def run(purpose, operation, timeout=45, needs="none"):
-    client = phone_client.PhoneClient(
+    client_cls = _phone_client_cls()
+    client = client_cls(
         "ambient-companion",
         socket_path=config.PHONE_MANAGER_SOCKET,
         rpc_timeout_s=max(5, timeout + 5),
