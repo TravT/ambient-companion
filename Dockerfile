@@ -4,7 +4,18 @@
 # phone-manager and escalates to the homelab llama-server. Runs as a non-root user and
 # needs no raw_exec. Voice synthesis (pocket-tts) is optional: --build-arg WITH_TTS=1
 # ==============================================================================
-FROM phone-manager:local AS phone-kit
+# phone_kit is baked from the locally-built `phone-manager:local` image on the
+# homelab (ADR-70). GitHub CI runners have no access to that private image, so
+# the source base is a build ARG: the workflow overrides it to a public base and
+# the RUN below drops in an empty placeholder package so the COPY below always
+# has a valid source. phone_edge imports phone_kit lazily and degrades to
+# phone_client=None when it is absent, so a CI build still succeeds and runs.
+ARG PHONE_KIT_BASE=phone-manager:local
+FROM ${PHONE_KIT_BASE} AS phone-kit
+RUN set -eux; \
+    PKG="/usr/local/lib/python3.12/site-packages/phone_kit"; \
+    mkdir -p "$PKG"; \
+    if [ ! -f "$PKG/__init__.py" ]; then printf '' > "$PKG/__init__.py"; fi
 FROM python:3.12.8-slim-bookworm
 
 ARG WITH_TTS=0

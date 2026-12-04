@@ -4,7 +4,10 @@ import config
 
 try:
     from phone_kit import client as phone_client
-except ModuleNotFoundError:
+except ImportError:
+    # Absent (ModuleNotFoundError) or present-but-empty placeholder package
+    # (ImportError, as produced by the CI image build) both mean: defer the
+    # real import to call time via _phone_client_cls().
     phone_client = None
 
 
