@@ -71,31 +71,22 @@ class TestShellSafety(unittest.TestCase):
         self.assertEqual(daemon.safe_remote_name("../../etc/passwd"), ".._.._etc_passwd")
 
     def test_run_edge_command_quotes_inner_command(self):
-        captured = {}
-
-        def fake_run(argv, **kwargs):
-            captured["argv"] = argv
-            return mock.Mock(stdout="ok", returncode=0)
-
-        with mock.patch.object(daemon.subprocess, "run", fake_run):
+        with mock.patch.object(daemon.phone_edge, "termux_shell", return_value="ok") as shell:
             daemon.run_edge_command("echo 'hi there'")
-        shell_string = captured["argv"][-1]
-        # The device shell must see the original command intact.
-        outer = shlex.split(shell_string)
-        self.assertIn("echo 'hi there'", outer[-1])
+        shell.assert_called_once_with("echo 'hi there'", timeout=45, as_root=False)
 
 
 class TestThermalFailClosed(unittest.TestCase):
     def test_temperature_none_when_adb_fails(self):
-        with mock.patch.object(daemon.subprocess, "run", side_effect=OSError("no adb")):
+        with mock.patch.object(daemon.phone_edge, "shell_read", side_effect=OSError("manager unavailable")):
             self.assertIsNone(daemon.get_edge_temperature())
 
     def test_temperature_none_on_garbage(self):
-        with mock.patch.object(daemon.subprocess, "run", return_value=mock.Mock(stdout="", returncode=0)):
+        with mock.patch.object(daemon.phone_edge, "shell_read", return_value=""):
             self.assertIsNone(daemon.get_edge_temperature())
 
     def test_temperature_parses_decidegrees(self):
-        with mock.patch.object(daemon.subprocess, "run", return_value=mock.Mock(stdout="312", returncode=0)):
+        with mock.patch.object(daemon.phone_edge, "shell_read", return_value="312"):
             self.assertAlmostEqual(daemon.get_edge_temperature(), 31.2)
 
     def test_cycle_aborts_when_edge_unreachable(self):
@@ -154,7 +145,7 @@ class TestEdgeSpeech(unittest.TestCase):
         calls, fake = self._edge(["SYNTH_OK", "RC=0", ""])
         with mock.patch.object(config, "TTS_MODE", "edge"), mock.patch.object(config, "TTS_WARM", False), \
                 mock.patch.object(daemon, "run_edge_command", fake), \
-                mock.patch.object(daemon.subprocess, "run", return_value=mock.Mock(returncode=0)):
+                mock.patch.object(daemon, "set_edge_volume"):
             res = daemon.speak("It's a \"cup\"; $(id)", "en")
         self.assertEqual(res["status"], "success")
         self.assertTrue(res["played"])
@@ -168,7 +159,7 @@ class TestEdgeSpeech(unittest.TestCase):
         calls, fake = self._edge(["SYNTH_OK", "RC=0", ""])
         with mock.patch.object(config, "TTS_MODE", "edge"), mock.patch.object(config, "TTS_WARM", False), \
                 mock.patch.object(daemon, "run_edge_command", fake), \
-                mock.patch.object(daemon.subprocess, "run", return_value=mock.Mock(returncode=0)):
+                mock.patch.object(daemon, "set_edge_volume"):
             daemon.speak("ola", "pt")
         argv = shlex.split(calls[0].split(" && ")[0])
         self.assertEqual(argv[argv.index("--voice") + 1], "rafael")
@@ -188,7 +179,7 @@ class TestEdgeSpeech(unittest.TestCase):
         nasty = "@/etc/passwd <x> $(id) 'q'"
         with mock.patch.object(config, "TTS_MODE", "edge"), mock.patch.object(config, "TTS_WARM", True), \
                 mock.patch.object(daemon, "run_edge_command", fake), \
-                mock.patch.object(daemon.subprocess, "run", return_value=mock.Mock(returncode=0)):
+                mock.patch.object(daemon, "set_edge_volume"):
             res = daemon.speak(nasty, "en")
         self.assertEqual(res["status"], "success")
         self.assertEqual(res["where"], "s20-warm")
@@ -204,7 +195,7 @@ class TestEdgeSpeech(unittest.TestCase):
         calls, fake = self._edge(["UP", "SYNTH_OK", "RC=0", ""])
         with mock.patch.object(config, "TTS_MODE", "edge"), mock.patch.object(config, "TTS_WARM", True), \
                 mock.patch.object(daemon, "run_edge_command", fake), \
-                mock.patch.object(daemon.subprocess, "run", return_value=mock.Mock(returncode=0)):
+                mock.patch.object(daemon, "set_edge_volume"):
             daemon.speak("ola", "pt")
         self.assertIn("voice_url=rafael", calls[1])
 
@@ -213,7 +204,7 @@ class TestEdgeSpeech(unittest.TestCase):
         calls, fake = self._edge(["DOWN", "SYNTH_OK", "RC=0", ""])
         with mock.patch.object(config, "TTS_MODE", "edge"), mock.patch.object(config, "TTS_WARM", True), \
                 mock.patch.object(daemon, "run_edge_command", fake), \
-                mock.patch.object(daemon.subprocess, "run", return_value=mock.Mock(returncode=0)):
+                mock.patch.object(daemon, "set_edge_volume"):
             res = daemon.speak("hello", "en")
         self.assertEqual(res["status"], "success")
         self.assertEqual(res["where"], "s20")
@@ -339,7 +330,7 @@ class TestPhoneAudio(unittest.TestCase):
         with mock.patch.object(config, "TTS_MODE", "edge"), mock.patch.object(config, "TTS_WARM", False), \
                 mock.patch.object(daemon, "ensure_edge_audio", return_value=True), \
                 mock.patch.object(daemon, "run_edge_command", fake), \
-                mock.patch.object(daemon.subprocess, "run", return_value=mock.Mock(returncode=0)):
+                mock.patch.object(daemon, "set_edge_volume"):
             res = daemon.speak("hello there", "en")
         self.assertFalse(res["played"])
         self.assertEqual(res["status"], "error")

@@ -52,11 +52,8 @@ def readiness() -> dict:
     battery = None
     adb_ok = temp_c is not None
     try:
-        res = daemon.subprocess.run(
-            daemon.adb_args("shell", "dumpsys battery | grep level"),
-            capture_output=True, text=True, timeout=5,
-        )
-        for line in res.stdout.split("\n"):
+        output = daemon.phone_edge.telemetry("battery", timeout=5)
+        for line in output.split("\n"):
             if "level" in line:
                 battery = line.split(":")[-1].strip() + "%"
                 adb_ok = True
@@ -451,8 +448,8 @@ def _run_tool(tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
                 f"- S20 FE Battery Temp: {temp} (Circuit breaker limit: {daemon.MAX_SAFE_TEMP_C}°C)\n"
                 f"- S20 FE Battery Level: {r['battery_level'] or 'Unknown'}\n"
                 f"- Thermal Breaker Engaged: {breaker}\n"
-                f"- ADB Gateway: {'CONNECTED' if r['adb'] else 'UNREACHABLE'} "
-                f"({daemon.CONTAINER_IP} -> {daemon.DEVICE_TARGET})\n"
+                f"- Phone Manager: {'CONNECTED' if r['adb'] else 'UNREACHABLE'} "
+                f"({daemon.PHONE_MANAGER_SOCKET})\n"
                 f"- Homelab llama-server: {'HEALTHY (200 OK)' if r['llama_server'] else 'UNHEALTHY / OFFLINE'}\n"
                 f"- RTX 5070 desktop: {'AWAKE and serving the VLM (used first for Tier 2)' if r['backends']['gpu'] else 'not serving the VLM now (asleep, in Windows, or running Strata; never woken or switched by the companion)'}\n"
                 f"- MateBook satellite: {'AWAKE (used before the Dell for Tier 2)' if r['backends']['satellite'] else 'asleep or offline (never woken by the companion)'}\n"

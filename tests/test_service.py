@@ -121,7 +121,7 @@ class TestSpeakAndStatusWording(unittest.TestCase):
 class TestReadiness(unittest.TestCase):
     def test_unreachable_edge_is_reported_not_raised(self):
         with mock.patch.object(daemon, "get_edge_temperature", return_value=None), \
-                mock.patch.object(daemon.subprocess, "run", side_effect=OSError("no adb")), \
+                mock.patch.object(daemon.phone_edge, "telemetry", side_effect=OSError("manager unavailable")), \
                 mock.patch.object(daemon.requests, "get", side_effect=OSError("down")):
             report = server.readiness()
         self.assertFalse(report["adb"])
@@ -131,8 +131,7 @@ class TestReadiness(unittest.TestCase):
 
     def test_hot_edge_engages_breaker(self):
         with mock.patch.object(daemon, "get_edge_temperature", return_value=44.0), \
-                mock.patch.object(daemon.subprocess, "run",
-                                  return_value=mock.Mock(stdout="  level: 80", returncode=0)), \
+                mock.patch.object(daemon.phone_edge, "telemetry", return_value="  level: 80"), \
                 mock.patch.object(daemon.requests, "get", return_value=mock.Mock(status_code=200)):
             report = server.readiness()
         self.assertTrue(report["adb"])
@@ -142,7 +141,7 @@ class TestReadiness(unittest.TestCase):
 
     def test_gpu_state_is_reported_and_probe_is_cached_not_woken(self):
         with mock.patch.object(daemon, "get_edge_temperature", return_value=30.0), \
-                mock.patch.object(daemon.subprocess, "run", return_value=mock.Mock(stdout="level: 50", returncode=0)), \
+                mock.patch.object(daemon.phone_edge, "telemetry", return_value="level: 50"), \
                 mock.patch.object(daemon, "tts_available", return_value=True), \
                 mock.patch.object(daemon, "backend_up", return_value=True), \
                 mock.patch.object(daemon.requests, "get", return_value=mock.Mock(status_code=200)):

@@ -138,8 +138,8 @@ Run `setup_windows.bat` (creates a private venv, checks `http://ambient.home.arp
 ### Configuration (environment)
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
-| `ADB_GATEWAY_HOST` | `127.0.0.1` | ADB server of `custom-ws-scrcpy` (host loopback `:5037`) |
-| `S20_DEVICE_TARGET` | `100.115.165.41:5555` | Edge device serial |
+| `PHONE_MANAGER_SOCKET` | `/run/phone-manager/phone.sock` | Typed phone-control socket used by camera, thermal, TTS and readiness operations |
+| `ADB_GATEWAY_HOST` / `S20_DEVICE_TARGET` | `127.0.0.1` / `100.115.165.41:5555` | Legacy microphone-streaming transport only; all other phone operations use phone-manager |
 | `EDGE_TERMUX_UID` | `u0_a356` | Termux app uid on the S20 |
 | `LLAMA_SERVER_URL` / `FALLBACK_LLAMA_SERVER_URL` | `127.0.0.1:8085` / GPU desktop | Tier 2 endpoints |
 | `VLM_MODEL` | `qwen2.5vl:3b` | Model alias sent to llama-server |
