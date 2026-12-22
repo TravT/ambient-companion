@@ -98,6 +98,15 @@ class TestWav(unittest.TestCase):
         self.assertEqual(wav[44:], data)
 
 
+class TestCue(unittest.TestCase):
+    def test_cue_is_a_short_audible_wav(self):
+        wav = listen.cue_wav()
+        self.assertEqual(wav[:4], b"RIFF")
+        data = wav[44:]
+        self.assertAlmostEqual(len(data) / 2 / RATE, listen.CUE_SEC, places=2)
+        self.assertGreater(listen.level_dbfs(data), -30)
+
+
 class TestCapture(unittest.TestCase):
     def test_capture_stops_at_end_of_speech_and_never_writes_audio_to_disk(self):
         audio = pcm(0.5, 40) + pcm(1.0, 6000) + pcm(3.0, 40)

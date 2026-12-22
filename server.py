@@ -90,7 +90,7 @@ TOOLS = [
             "End-to-end ambient answer with routing instead of self-critique. If the RTX 5070 desktop is awake, "
             "everything goes there (about a second). The MateBook satellite, when awake, serves Tier 2 about twice as fast as the Dell. Otherwise yes/no questions get one SmolVLM pass on the S20 FE "
             "(escalated only if the answer is empty, hedged or not a yes/no), while reading, locating and open-ended "
-            "questions go straight to the Dell Qwen2.5-VL (512 px scenes, 768 px reading, native crops with crop_bbox). "
+            "questions go straight to the Dell Qwen2.5-VL (768 px scenes, 768 px reading, native crops with crop_bbox). "
             "Speaks \"let me look closer\" while the satellite or the Dell works, then the answer, on the phone. Sources: 'camera', "
             "'droidcam', 'http://...', 'rtsp://...', or a local file."
         ),

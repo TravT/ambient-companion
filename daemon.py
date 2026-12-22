@@ -823,6 +823,24 @@ def speak(text: str, language: str) -> dict:
     return _speak_edge(text, language)
 
 
+def play_listen_cue() -> bool:
+    """Short beep on the phone before the mic opens (best effort: a failed cue never blocks /listen)."""
+    import listen
+    remote = _push_wav_to_edge(listen.cue_wav(), "ambient_listen_cue.wav")
+    if not remote:
+        return False
+    try:
+        set_edge_volume()
+        if not ensure_edge_audio():
+            return False
+        ok, _ = play_with_recovery(remote)
+        return ok
+    except Exception:
+        return False
+    finally:
+        _remove_on_edge(remote)
+
+
 def listen_and_answer(answer: bool = True, language: str = "auto", source: str = "camera",
                       play_audio: bool = True, max_sec: float = 12.0) -> dict:
     """Push-to-talk: one utterance from the phone mic -> Whisper on the Dell -> (optionally) the ambient answer.
@@ -833,6 +851,8 @@ def listen_and_answer(answer: bool = True, language: str = "auto", source: str =
 
     t0 = time.time()
     prewarm_speech("stt")                     # Whisper loads while the user is talking
+    if play_audio:
+        play_listen_cue()                    # beep before the mic opens
     cap = listen.capture_utterance(max_sec=max_sec)
     out: dict = {"capture": {k: cap.get(k) for k in ("reason", "speech_sec", "total_sec")}}
     if not cap.get("wav"):
@@ -896,7 +916,7 @@ def execute_ambient_cycle(
     1. Thermal / reachability check of the S20 FE
     2. Route (no model involved): GPU desktop when awake; otherwise by question shape.
        yes/no questions start on the phone (SmolVLM, one pass); reading, locating and
-       open-ended questions go straight to the Dell (512 px scenes, 768 px reading).
+       open-ended questions go straight to the Dell (768 px scenes, 768 px reading).
     3. Optical ingestion, RoI crop and visual token budgeting
     4. Phone answer, escalated only when it is empty, hedged or not a yes/no
     5. Tier 2 call (the "let me look closer" cue is spoken while it runs)
