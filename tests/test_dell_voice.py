@@ -129,6 +129,7 @@ class TestListen(unittest.TestCase):
         cap = {"wav": b"RIFF", "reason": "end_of_speech", "speech_sec": 1.4, "total_sec": 2.6}
         stt = {"status": "success", "text": "Is there a cup on the desk?", "language": "en"}
         with mock.patch("listen.capture_utterance", return_value=cap), \
+                mock.patch.object(daemon, "play_listen_cue"), \
                 mock.patch.object(daemon, "transcribe_on_dell", return_value=stt), \
                 mock.patch.object(daemon, "execute_ambient_cycle", return_value={"final_answer": "Yes."}) as cycle:
             res = daemon.listen_and_answer()
@@ -141,11 +142,28 @@ class TestListen(unittest.TestCase):
     def test_transcript_only_when_answer_is_false(self):
         cap = {"wav": b"RIFF", "reason": "end_of_speech", "speech_sec": 1.0, "total_sec": 2.0}
         with mock.patch("listen.capture_utterance", return_value=cap), \
+                mock.patch.object(daemon, "play_listen_cue"), \
                 mock.patch.object(daemon, "transcribe_on_dell", return_value={"status": "success", "text": "oi", "language": "pt"}), \
                 mock.patch.object(daemon, "execute_ambient_cycle") as cycle:
             res = daemon.listen_and_answer(answer=False)
         cycle.assert_not_called()
         self.assertEqual(res["transcript"]["text"], "oi")
+
+    def test_beep_plays_before_recording(self):
+        order = []
+        cap = {"wav": None, "reason": "no_speech", "speech_sec": 0.0, "total_sec": 4.0}
+        with mock.patch.object(daemon, "play_listen_cue", side_effect=lambda: order.append("beep")), \
+                mock.patch.object(daemon, "speak"), \
+                mock.patch("listen.capture_utterance", side_effect=lambda **k: order.append("capture") or cap):
+            daemon.listen_and_answer(play_audio=True)
+        self.assertEqual(order[:2], ["beep", "capture"])
+
+    def test_no_beep_when_audio_is_off(self):
+        cap = {"wav": None, "reason": "no_speech", "speech_sec": 0.0, "total_sec": 4.0}
+        with mock.patch.object(daemon, "play_listen_cue") as cue, \
+                mock.patch("listen.capture_utterance", return_value=cap):
+            daemon.listen_and_answer(play_audio=False)
+        cue.assert_not_called()
 
     def test_no_speech_heard(self):
         cap = {"wav": None, "reason": "no_speech", "speech_sec": 0.0, "total_sec": 4.0}
@@ -156,6 +174,24 @@ class TestListen(unittest.TestCase):
         stt.assert_not_called()
         spoken.assert_not_called()
         self.assertEqual(res["status"], "no_speech")
+
+
+class TestListenCue(unittest.TestCase):
+    def test_beep_is_pushed_played_and_removed(self):
+        with mock.patch.object(daemon, "_push_wav_to_edge", return_value="/data/local/tmp/beep.wav"), \
+                mock.patch.object(daemon, "ensure_edge_audio", return_value=True), \
+                mock.patch.object(daemon, "set_edge_volume"), \
+                mock.patch.object(daemon, "play_with_recovery", return_value=(True, "")) as play, \
+                mock.patch.object(daemon, "_remove_on_edge") as remove:
+            self.assertTrue(daemon.play_listen_cue())
+        play.assert_called_once_with("/data/local/tmp/beep.wav")
+        remove.assert_called_once_with("/data/local/tmp/beep.wav")
+
+    def test_a_failed_push_is_silent(self):
+        with mock.patch.object(daemon, "_push_wav_to_edge", return_value=None), \
+                mock.patch.object(daemon, "play_with_recovery") as play:
+            self.assertFalse(daemon.play_listen_cue())
+        play.assert_not_called()
 
 
 class TestListenTool(unittest.TestCase):

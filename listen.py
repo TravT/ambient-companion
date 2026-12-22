@@ -98,6 +98,16 @@ def to_wav(pcm16: bytes, rate: int = RATE) -> bytes:
     return header + pcm16
 
 
+CUE_SEC = 0.12
+
+
+def cue_wav(seconds: float = CUE_SEC, freq: float = 880.0, rate: int = RATE) -> bytes:
+    """Short beep WAV played before recording, so the user knows the mic is opening."""
+    pcm = b"".join(struct.pack("<h", int(12000 * math.sin(2 * math.pi * freq * i / rate)))
+                   for i in range(int(rate * seconds)))
+    return to_wav(pcm, rate)
+
+
 def pcm_chunks(stream, chunk_bytes: int = WINDOW_BYTES) -> Iterator[bytes]:
     """PCM from tinycap's stdout: skips the text banner line and the WAV header when present."""
     head = stream.read(64)
