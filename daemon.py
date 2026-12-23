@@ -691,12 +691,14 @@ def _speak_chunked(text: str, language: str, produce, cleanup, where: str) -> di
     ready: "queue.Queue" = queue.Queue()
 
     def producer() -> None:
-        for i, chunk in enumerate(chunks):
-            wav, ok = produce(chunk, i)
-            ready.put((wav, ok))
-            if not ok:
-                break
-        ready.put(None)
+        try:
+            for i, chunk in enumerate(chunks):
+                wav, ok = produce(chunk, i)
+                ready.put((wav, ok))
+                if not ok:
+                    break
+        finally:
+            ready.put(None)         # a raising produce must not leave the consumer blocked on get()
 
     worker = threading.Thread(target=producer, daemon=True)
     worker.start()

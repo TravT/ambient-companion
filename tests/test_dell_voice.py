@@ -36,7 +36,7 @@ class TestSpeakOnDell(unittest.TestCase):
             mock.patch.object(daemon, "speech_service_up", return_value=True),
             mock.patch.object(daemon, "ensure_edge_audio", return_value=True),
             mock.patch.object(daemon, "_push_wav_to_edge",
-                              side_effect=lambda wav, name: self.pushed.append(name) or f"/data/local/tmp/{name}"),
+                              side_effect=lambda wav, name, lead_in=False: self.pushed.append(name) or f"/data/local/tmp/{name}"),
             mock.patch.object(daemon, "_play_wav_on_edge",
                               side_effect=lambda remote: self.played.append(remote) or (True, "")),
             mock.patch.object(daemon, "_remove_on_edge", side_effect=lambda remote: self.removed.append(remote)),
