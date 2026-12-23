@@ -32,13 +32,16 @@ Two-Pass Verification & Escalation Protocol (2P-VEP):
                                         │
                                         ▼
                        [S20 FE Hardware Speaker Playback]
-                         (PulseAudio AAudio Sink @ 30%)
+                     (PulseAudio AAudio Sink at AMBIENT_EDGE_VOLUME)
 """
 
 import os
 import sys
 import time
 import json
+import array
+import io
+import wave
 import base64
 import re
 import shlex
@@ -454,13 +457,55 @@ def synthesize_speech(text: str, language: str, out_wav_path: Path) -> dict:
 
 
 def set_edge_volume() -> None:
-    phone_edge.volume(stream=3, level=5)
+    phone_edge.volume(stream=3, level=config.EDGE_VOLUME)
+
+
+# --- Spoken audio conditioning (PRJ-12-T002) ---
+SPEECH_LEAD_IN_SEC = 0.25
+SPEECH_PEAK = 0.7          # about -3 dBFS: audible with headroom left for the phone speaker
+SPEECH_MAX_GAIN = 8.0      # about 18 dB; a larger boost would only raise hiss
+
+
+def condition_wav(wav: bytes, lead_in: bool = False) -> bytes:
+    """Normalise a 16-bit PCM WAV to a fixed peak and optionally prepend a lead-in silence.
+
+    The first chunk of an answer gets the lead-in so the AAudio sink is awake before the first word; later
+    chunks would only add gaps between words. Anything that is not a 16-bit PCM WAV is returned unchanged,
+    so playback still works.
+    """
+    try:
+        with wave.open(io.BytesIO(wav)) as src:
+            channels, rate, width = src.getnchannels(), src.getframerate(), src.getsampwidth()
+            frames = src.readframes(src.getnframes())
+    except (wave.Error, EOFError):
+        return wav
+    if width != 2 or not frames:
+        return wav
+    samples = array.array("h", frames)
+    if sys.byteorder == "big":
+        samples.byteswap()
+    peak = max(max(samples), -min(samples))
+    if peak:
+        gain = min(SPEECH_PEAK * 32767 / peak, SPEECH_MAX_GAIN)
+        samples = array.array("h", (max(-32768, min(32767, int(s * gain))) for s in samples))
+    if lead_in:
+        samples = array.array("h", [0]) * int(rate * SPEECH_LEAD_IN_SEC * channels) + samples
+    if sys.byteorder == "big":
+        samples.byteswap()
+    out = io.BytesIO()
+    with wave.open(out, "wb") as dst:
+        dst.setnchannels(channels)
+        dst.setsampwidth(2)
+        dst.setframerate(rate)
+        dst.writeframes(samples.tobytes())
+    return out.getvalue()
 
 
 def play_audio_on_edge(wav_path: Path) -> bool:
     """Pushes audio payload to S20 FE and plays it aloud via PulseAudio AAudio sink."""
     remote_wav = f"/sdcard/Download/{safe_remote_name(wav_path.name)}"
-    phone_edge.push_tmp(wav_path.read_bytes(), safe_remote_name(wav_path.name), directory="/sdcard/Download")
+    phone_edge.push_tmp(condition_wav(wav_path.read_bytes(), lead_in=True), safe_remote_name(wav_path.name),
+                        directory="/sdcard/Download")
     set_edge_volume()
     if not ensure_edge_audio():
         return False
@@ -646,12 +691,14 @@ def _speak_chunked(text: str, language: str, produce, cleanup, where: str) -> di
     ready: "queue.Queue" = queue.Queue()
 
     def producer() -> None:
-        for i, chunk in enumerate(chunks):
-            wav, ok = produce(chunk, i)
-            ready.put((wav, ok))
-            if not ok:
-                break
-        ready.put(None)
+        try:
+            for i, chunk in enumerate(chunks):
+                wav, ok = produce(chunk, i)
+                ready.put((wav, ok))
+                if not ok:
+                    break
+        finally:
+            ready.put(None)         # a raising produce must not leave the consumer blocked on get()
 
     worker = threading.Thread(target=producer, daemon=True)
     worker.start()
@@ -767,11 +814,11 @@ def transcribe_on_dell(wav: bytes, language: str = "auto") -> dict:
     return res
 
 
-def _push_wav_to_edge(wav: bytes, name: str) -> Optional[str]:
+def _push_wav_to_edge(wav: bytes, name: str, lead_in: bool = False) -> Optional[str]:
     """Push into /data/local/tmp through phone-manager; deleted after playing."""
     safe_name = safe_remote_name(name)
     try:
-        phone_edge.push_tmp(wav, safe_name, timeout=30)
+        phone_edge.push_tmp(condition_wav(wav, lead_in), safe_name, timeout=30)
     except Exception:
         return None
     return f"/data/local/tmp/{safe_name}"
@@ -790,7 +837,7 @@ def speak_via_dell(text: str, language: str) -> dict:
 
     def produce(chunk: str, i: int):
         wav = synthesize_on_dell(chunk, language)
-        remote = _push_wav_to_edge(wav, f"ambient_tts_{stamp}_{i}.wav") if wav else None
+        remote = _push_wav_to_edge(wav, f"ambient_tts_{stamp}_{i}.wav", lead_in=i == 0) if wav else None
         return remote, remote is not None
 
     return _speak_chunked(text, language, produce, _remove_on_edge, "dell")
@@ -1071,7 +1118,7 @@ def execute_ambient_cycle(
         phase["speech"] = round(time.time() - t_phase, 2)
         telemetry["steps"].append({"step": "Speech", "result": speech})
         if speech.get("played"):
-            print("   ✓ Spoken on the S20 FE at ~30% volume.")
+            print(f"   ✓ Spoken on the S20 FE at volume {config.EDGE_VOLUME}/15.")
 
     t_phase = time.time()
     telemetry["temp_end_c"] = get_edge_temperature()

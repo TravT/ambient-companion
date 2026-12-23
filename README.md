@@ -156,6 +156,7 @@ Run `setup_windows.bat` (creates a private venv, checks `http://ambient.home.arp
 | `AMBIENT_TTS_MODE` | `dell` | `dell`: the `ambient-speech` service synthesizes on the Dell (built-in voices), the phone only plays (falls back to `edge` when the service is down); `edge`: pocket-tts runs on the S20 FE (Termux) and plays via `paplay`; `host`: synthesize locally with `POCKET_TTS_BIN` and push the WAV (dev CLI); `off`: never speak |
 | `AMBIENT_SPEECH_URL` / `AMBIENT_SPEECH_TOKEN` | `http://127.0.0.1:8091` / `AMBIENT_API_TOKEN` | The `ambient-speech` service (voices + Whisper), see below |
 | `EDGE_TTS_BIN` / `EDGE_VOICE_EN` / `EDGE_VOICE_PT` | `pocket-tts` / `~/voices/voice_profile_user_optionB_full25s.safetensors` / `rafael` | Voice backend and profiles inside Termux |
+| `AMBIENT_EDGE_VOLUME` | `5` | Media volume on the S20 for spoken output and the listen cue (Android stream 3, 0-15) |
 | `AMBIENT_TTS_WARM` / `EDGE_TTS_PORT` | `1` / `8765` | Keep `pocket-tts serve` resident on the phone (about 0.9 GB RAM, started on demand by the companion). Short phrases take ~2 s instead of ~8 s; `0` uses the per-call CLI |
 | `POCKET_TTS_BIN` | `pocket-tts` on `PATH` | Host mode only (absent in the container) |
 
