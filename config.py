@@ -90,6 +90,8 @@ EDGE_VOICE_PT = os.getenv("EDGE_VOICE_PT", "rafael")
 TTS_WARM = os.getenv("AMBIENT_TTS_WARM", "1") == "1"
 EDGE_TTS_PORT = int(os.getenv("EDGE_TTS_PORT", "8765"))
 EDGE_TTS_LOG = os.getenv("EDGE_TTS_LOG", f"{EDGE_TERMUX_HOME}/tts-serve.log")
+# Media-stream volume on the S20 (Android stream 3, 0-15) for spoken output and the listen cue.
+EDGE_VOLUME = max(0, min(15, int(os.getenv("AMBIENT_EDGE_VOLUME", "5"))))
 # Host mode only (the slim container image ships without pocket-tts):
 POCKET_TTS_BIN: Optional[str] = (
     os.getenv("POCKET_TTS_BIN")

@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Speech generated on the Dell (ambient-speech), played on the phone, and push-to-talk (no hardware, no models)."""
 
+import array
+import io
 import json
 import sys
 import unittest
+import wave
 from pathlib import Path
 from unittest import mock
 
@@ -92,6 +95,78 @@ class TestSpeakOnDell(unittest.TestCase):
         with mock.patch.object(daemon, "speech_service_up", return_value=False), \
                 mock.patch.object(daemon, "run_edge_command", return_value=("/data/.../pocket-tts", 0.1)):
             self.assertTrue(daemon.tts_available())
+
+
+class TestAudioConditioning(unittest.TestCase):
+    def wav(self, samples, rate=24000, channels=1):
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(channels)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes(array.array("h", samples).tobytes())
+        return buf.getvalue()
+
+    def read(self, wav):
+        with wave.open(io.BytesIO(wav)) as w:
+            return w.getframerate(), w.getnchannels(), array.array("h", w.readframes(w.getnframes()))
+
+    def peak(self, samples):
+        return max(max(samples), -min(samples))
+
+    def test_quiet_speech_is_normalised_to_the_target_peak(self):
+        _, _, out = self.read(daemon.condition_wav(self.wav([5000, -10000, 2500])))
+        self.assertAlmostEqual(self.peak(out) / 32767, daemon.SPEECH_PEAK, places=2)
+
+    def test_loud_speech_is_turned_down_and_not_clipped(self):
+        _, _, out = self.read(daemon.condition_wav(self.wav([30000, -32000])))
+        self.assertLessEqual(self.peak(out), 32767)
+        self.assertAlmostEqual(self.peak(out) / 32767, daemon.SPEECH_PEAK, places=2)
+
+    def test_lead_in_prepends_silence_and_keeps_stereo_layout(self):
+        rate, channels, out = self.read(daemon.condition_wav(self.wav([1000] * 200, channels=2), lead_in=True))
+        lead_frames = int(rate * daemon.SPEECH_LEAD_IN_SEC)
+        self.assertEqual(len(out), 200 + lead_frames * channels)
+        self.assertEqual(set(out[: lead_frames * channels]), {0})
+
+    def test_audio_it_cannot_parse_or_mix_is_returned_unchanged(self):
+        self.assertEqual(daemon.condition_wav(b"RIFF-data"), b"RIFF-data")
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(1)
+            w.setframerate(8000)
+            w.writeframes(b"\x80" * 10)
+        self.assertEqual(daemon.condition_wav(buf.getvalue()), buf.getvalue())
+
+    def test_edge_volume_is_read_from_config(self):
+        with mock.patch.object(config, "EDGE_VOLUME", 9), \
+                mock.patch.object(daemon.phone_edge, "volume") as volume:
+            daemon.set_edge_volume()
+        volume.assert_called_once_with(stream=3, level=9)
+
+    def test_pushed_wav_is_conditioned_before_it_reaches_the_phone(self):
+        pushed = []
+        with mock.patch.object(daemon.phone_edge, "push_tmp",
+                               side_effect=lambda data, name, timeout=30: pushed.append(data)):
+            daemon._push_wav_to_edge(self.wav([5000, -10000]), "voice.wav")
+        self.assertAlmostEqual(self.peak(self.read(pushed[0])[2]) / 32767, daemon.SPEECH_PEAK, places=2)
+
+    def test_only_the_first_chunk_gets_the_lead_in(self):
+        seen = []
+        wav = self.wav([1000] * 50)
+        with mock.patch.object(daemon, "synthesize_on_dell", return_value=wav), \
+                mock.patch.object(daemon, "_push_wav_to_edge",
+                                  side_effect=lambda w, n, lead_in=False: seen.append(lead_in) or f"/data/local/tmp/{n}"), \
+                mock.patch.object(daemon, "ensure_edge_audio", return_value=True), \
+                mock.patch.object(daemon, "set_edge_volume"), \
+                mock.patch.object(daemon, "play_with_recovery", return_value=(True, "")), \
+                mock.patch.object(daemon, "_remove_on_edge"):
+            res = daemon.speak_via_dell("one two three four five six seven eight nine ten eleven twelve", "en")
+        self.assertTrue(res["played"])
+        self.assertGreater(len(seen), 1)
+        self.assertEqual(seen[0], True)
+        self.assertFalse(any(seen[1:]))
 
 
 class TestSpeechClient(unittest.TestCase):
