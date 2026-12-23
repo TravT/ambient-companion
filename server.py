@@ -41,6 +41,24 @@ def log_debug(msg: str):
     print(f"[{SERVER_NAME}] {msg}", file=sys.stderr, flush=True)
 
 
+AUDIT_LOCK = threading.Lock()
+
+
+def audit(record: Dict[str, Any]) -> None:
+    """Append one JSONL record to the companion audit log (AMBIENT_AUDIT_LOG); never raises."""
+    path = config.AUDIT_LOG
+    if not path:
+        return
+    try:
+        line = json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **record},
+                          ensure_ascii=False)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with AUDIT_LOCK, path.open("a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+    except (OSError, TypeError, ValueError) as err:
+        log_debug(f"audit log write failed: {err}")
+
+
 def llama_health_url() -> str:
     """Health endpoint of the Tier 2 llama-server derived from its chat URL."""
     return daemon.health_url(daemon.LLAMA_SERVER_URL)
@@ -484,6 +502,22 @@ def handle_tool_call(tool_name: str, arguments: Dict[str, Any]) -> Dict[str, Any
 
 
 def dispatch(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Handle one JSON-RPC request and audit it. Returns the response, or None for notifications."""
+    started = time.monotonic()
+    resp = _dispatch(req)
+    params = req.get("params") or {}
+    result = (resp or {}).get("result") or {}
+    audit({
+        "method": req.get("method"),
+        "tool": params.get("name") if req.get("method") == "tools/call" else None,
+        "request_id": req.get("id"),
+        "ok": resp is None or ("error" not in resp and not result.get("isError")),
+        "duration_ms": round((time.monotonic() - started) * 1000, 1),
+    })
+    return resp
+
+
+def _dispatch(req: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Handle one JSON-RPC request. Returns the response, or None for notifications."""
     req_id = req.get("id")
     method = req.get("method")

@@ -3,6 +3,7 @@
 
 import json
 import sys
+import tempfile
 import threading
 import unittest
 import urllib.error
@@ -85,6 +86,47 @@ class TestDispatch(unittest.TestCase):
         finally:
             server.HARDWARE_LOCK.release()
         self.assertNotIn("isError", resp["result"])
+
+
+class TestAuditLog(unittest.TestCase):
+    """One JSONL record per companion request (AMBIENT_AUDIT_LOG)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.log = Path(tmp.name) / "audit.jsonl"
+        self.log.touch()
+        patcher = mock.patch.object(server.config, "AUDIT_LOG", self.log)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def records(self):
+        return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    def test_each_request_appends_one_record(self):
+        server.dispatch({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        with mock.patch.object(daemon, "execute_ambient_cycle", return_value={"status": "ok"}):
+            server.dispatch({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+                "name": "ambient_escalation_cycle", "arguments": {"query": "q"}}})
+        server.dispatch({"jsonrpc": "2.0", "method": "notifications/initialized"})
+        rows = self.records()
+        self.assertEqual([r["method"] for r in rows],
+                         ["initialize", "tools/call", "notifications/initialized"])
+        self.assertEqual(rows[1]["tool"], "ambient_escalation_cycle")
+        self.assertEqual(rows[1]["request_id"], 2)
+        self.assertTrue(all(r["ok"] for r in rows))
+
+    def test_failed_tool_is_recorded_as_not_ok(self):
+        server.dispatch({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                         "params": {"name": "bogus", "arguments": {}}})
+        row = self.records()[0]
+        self.assertEqual(row["tool"], "bogus")
+        self.assertFalse(row["ok"])
+
+    def test_unwritable_log_never_breaks_a_request(self):
+        with mock.patch.object(server.config, "AUDIT_LOG", self.log / "nested" / "audit.jsonl"):
+            resp = server.dispatch({"jsonrpc": "2.0", "id": 4, "method": "initialize"})
+        self.assertEqual(resp["id"], 4)
 
 
 class TestSpeakAndStatusWording(unittest.TestCase):
@@ -225,6 +267,20 @@ class TestHttp(HttpCase):
         status, _ = self.request("/mcp", "POST", {"jsonrpc": "2.0", "method": "notifications/initialized"},
                                  {"Authorization": f"Bearer {self.TOKEN}"})
         self.assertEqual(status, 202)
+
+    def test_listen_request_is_audited(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / "audit.jsonl"
+            tool_result = {"content": [{"type": "text", "text": json.dumps({"status": "ok"})}]}
+            with mock.patch.object(server.config, "AUDIT_LOG", log), \
+                    mock.patch.object(server, "handle_tool_call", return_value=tool_result):
+                status, _ = self.request("/listen", "POST", {},
+                                         {"Authorization": f"Bearer {self.TOKEN}"})
+            self.assertEqual(status, 200)
+            rows = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["method"], "listen")
+        self.assertTrue(rows[0]["ok"])
 
     def test_root_index_is_200_for_route_probes(self):
         status, body = self.request("/")

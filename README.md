@@ -147,6 +147,7 @@ Run `setup_windows.bat` (creates a private venv, checks `http://ambient.home.arp
 | `AMBIENT_ALLOWED_DIRS` | unset (unrestricted) | Colon list the `file` source may read (set in the container) |
 | `AMBIENT_HOST` / `AMBIENT_PORT` | `127.0.0.1` / `8089` | HTTP listener |
 | `AMBIENT_API_TOKEN` | empty (auth off) | Bearer token for `POST /mcp` |
+| `AMBIENT_AUDIT_LOG` | empty (disabled) | JSONL file that gets one record per companion request (method, tool, request id, ok, duration): MCP requests on stdio and `POST /mcp`, plus `POST /listen` |
 | `SATELLITE_LLAMA_SERVER_URL` | `http://100.105.6.62:8090/v1/chat/completions` | MateBook satellite llama-server (`satellite_vlm` Ansible role, tailnet only, about 2x the Dell). Probed with `/health`, never woken; `""` disables |
 | `FALLBACK_LLAMA_SERVER_URLS` | Omarchy `http://100.102.231.37:8085/...`, then Windows `http://100.77.169.15:8085/...` | The RTX 5070 desktop is one dual-boot rig with two tailnet identities; the first URL whose `/health` answers is used (only one OS side is online at a time). A single `FALLBACK_LLAMA_SERVER_URL` still works |
 | `AMBIENT_PREFER_GPU` / `AMBIENT_GPU_PROBE_TTL` | `1` / `15` | Use the RTX 5070 desktop first when its `/health` answers (probed, never woken); probe cache in seconds |

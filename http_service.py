@@ -16,6 +16,7 @@ import json
 import signal
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Optional
 
@@ -72,7 +73,12 @@ def _make_handler(token: str):
                 self._send(denied, {"error": "unauthorized"})
                 return
             if self.path == "/listen":
-                self._listen()
+                started = time.monotonic()
+                status, payload = self._listen()
+                server.audit({"method": "listen", "tool": "ambient_listen", "request_id": None,
+                              "ok": status == 200,
+                              "duration_ms": round((time.monotonic() - started) * 1000, 1)})
+                self._send(status, payload)
                 return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -101,28 +107,28 @@ def _make_handler(token: str):
                 self._send(200, resp)
 
         def _listen(self):
-            """Push-to-talk for the dashboard Talk button: optional JSON {answer, language, source, play_audio, max_sec}."""
+            """Push-to-talk for the dashboard Talk button: optional JSON {answer, language, source, play_audio, max_sec}.
+
+            Returns the (status, payload) to answer with; the caller audits and sends it.
+            """
             try:
                 length = int(self.headers.get("Content-Length", "0") or 0)
             except ValueError:
                 length = -1
             if length < 0 or length > MAX_BODY_BYTES:
-                self._send(400, {"error": "invalid body size"})
-                return
+                return 400, {"error": "invalid body size"}
             try:
                 req = json.loads(self.rfile.read(length)) if length else {}
                 if not isinstance(req, dict):
                     raise ValueError("request must be a JSON object")
             except ValueError:
-                self._send(400, {"error": "invalid JSON"})
-                return
+                return 400, {"error": "invalid JSON"}
             args = {k: req[k] for k in ("answer", "language", "source", "play_audio", "max_sec") if k in req}
             res = server.handle_tool_call("ambient_listen", args)
             text = res["content"][0]["text"] if res.get("content") else ""
             if res.get("isError"):
-                self._send(409 if "busy" in text else 500, {"error": text})
-                return
-            self._send(200, json.loads(text))
+                return (409 if "busy" in text else 500), {"error": text}
+            return 200, json.loads(text)
 
     return Handler
 
