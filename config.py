@@ -109,6 +109,9 @@ SERVE_HOST = os.getenv("AMBIENT_HOST", "127.0.0.1")
 SERVE_PORT = int(os.getenv("AMBIENT_PORT", "8089"))
 # Bearer token for POST /mcp. Empty disables auth (loopback-only use).
 API_TOKEN = os.getenv("AMBIENT_API_TOKEN", "")
+# JSONL audit trail: one record per companion request (MCP request or POST /listen). Empty disables it.
+_audit_log = os.getenv("AMBIENT_AUDIT_LOG", "").strip()
+AUDIT_LOG: Optional[Path] = Path(_audit_log) if _audit_log else None
 
 # --- ambient-speech (TTS/STT on the Dell, loopback) ---
 SPEECH_URL = os.getenv("AMBIENT_SPEECH_URL", "http://127.0.0.1:8091").rstrip("/")
