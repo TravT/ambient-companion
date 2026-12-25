@@ -41,16 +41,22 @@ def wake_and_unlock_edge() -> bool:
 def capture_termux_camera(dest_path: Path, camera_id: int = 0) -> Path:
     """Captures native optical photo via Termux API on Galaxy S20 FE."""
     wake_and_unlock_edge()
-    remote_tmp = "/sdcard/live_snap.jpg"
-    
+    remote_tmp = f"/sdcard/live_snap_{int(time.time() * 1000)}.jpg"
+
     if camera_id not in (0, 1):
         raise ValueError("camera_id must be 0 or 1")
     command = f"/data/data/com.termux/files/usr/bin/termux-camera-photo -c {camera_id} {remote_tmp}"
-    phone_edge.termux_shell(command, timeout=15, as_root=True)
+    phone_edge.termux_shell(command, timeout=15, as_root=False)
 
     # Pull capture to homelab host through the typed temporary-file operation.
     dest_path.parent.mkdir(parents=True, exist_ok=True)
-    dest_path.write_bytes(phone_edge.pull_tmp(remote_tmp, timeout=15))
+    try:
+        dest_path.write_bytes(phone_edge.pull_tmp(remote_tmp, timeout=15))
+    finally:
+        try:
+            phone_edge.remove_tmp(remote_tmp, timeout=5)
+        except Exception:
+            pass
 
     if not dest_path.exists() or dest_path.stat().st_size == 0:
         raise FileNotFoundError(f"Captured photo is empty or missing: {dest_path}")

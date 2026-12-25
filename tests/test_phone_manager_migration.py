@@ -118,10 +118,26 @@ class TestPhoneManagerMigration(unittest.TestCase):
         self.assertEqual(dest.read_bytes(), b"jpeg")
         self.assertIn(("key", "KEYCODE_WAKEUP"), Client.phone.calls)
         self.assertIn(("dismiss_keyguard",), Client.phone.calls)
-        self.assertIn(("pull_tmp", "/sdcard/live_snap.jpg"), Client.phone.calls)
-        self.assertTrue(
-            any(call[0] == "termux_shell" and "termux-camera-photo -c 1" in call[1] for call in Client.phone.calls)
-        )
+
+        cam_cmds = [c for c in Client.phone.calls if c[0] == "termux_shell" and "termux-camera-photo -c 1" in c[1]]
+        self.assertEqual(len(cam_cmds), 1)
+        cam_path = cam_cmds[0][1].rsplit(" ", 1)[-1]
+        self.assertRegex(cam_path, r"^/sdcard/live_snap_\d+\.jpg$")
+        self.assertNotEqual(cam_path, "/sdcard/live_snap.jpg")  # never reuse a fixed stale path
+        self.assertEqual(cam_cmds[0][2], False)  # termux user context, not root
+
+        pulls = [c for c in Client.phone.calls if c[0] == "pull_tmp"]
+        self.assertEqual(pulls, [("pull_tmp", cam_path)])
+        self.assertIn(("remove_tmp", cam_path), Client.phone.calls)  # cleanup fresh capture target
+
+    def test_camera_capture_fails_loudly_when_no_new_file(self):
+        def boom(path):
+            Client.phone.calls.append(("pull_tmp", path))
+            raise FileNotFoundError("no fresh capture")
+        Client.phone.pull_tmp = boom
+        with self.assertRaises(FileNotFoundError):
+            optical_ingestion.capture_termux_camera(self.tmp_path / "frame.jpg")
+        self.assertFalse((self.tmp_path / "frame.jpg").exists())
 
     def test_readiness_battery_uses_typed_client(self):
         with mock.patch.object(daemon.requests, "get", side_effect=OSError("offline")):
